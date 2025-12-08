@@ -24,7 +24,7 @@
 package tdpbv1
 
 import (
-	proto "github.com/gravitational/teleport/api/client/proto"
+	v1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/mfa/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	descriptorpb "google.golang.org/protobuf/types/descriptorpb"
@@ -1254,10 +1254,11 @@ func (x *ClipboardData) GetData() []byte {
 // The client implicitly expects a non-empty challenge while the server
 // expects a non-empty response.
 type MFA struct {
-	state                  protoimpl.MessageState          `protogen:"open.v1"`
-	Type                   MFAType                         `protobuf:"varint,1,opt,name=type,proto3,enum=teleport.desktop.v1.MFAType" json:"type,omitempty"`
-	Challenge              *proto.MFAAuthenticateChallenge `protobuf:"bytes,2,opt,name=challenge,proto3" json:"challenge,omitempty"`
-	AuthenticationResponse *proto.MFAAuthenticateResponse  `protobuf:"bytes,3,opt,name=authentication_response,json=authenticationResponse,proto3" json:"authentication_response,omitempty"`
+	state                  protoimpl.MessageState    `protogen:"open.v1"`
+	Type                   MFAType                   `protobuf:"varint,1,opt,name=type,proto3,enum=teleport.desktop.v1.MFAType" json:"type,omitempty"`
+	ChannelId              string                    `protobuf:"bytes,2,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	Challenge              *v1.AuthenticateChallenge `protobuf:"bytes,3,opt,name=challenge,proto3" json:"challenge,omitempty"`
+	AuthenticationResponse *v1.AuthenticateResponse  `protobuf:"bytes,4,opt,name=authentication_response,json=authenticationResponse,proto3" json:"authentication_response,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -1299,14 +1300,21 @@ func (x *MFA) GetType() MFAType {
 	return MFAType_MFA_TYPE_UNSPECIFIED
 }
 
-func (x *MFA) GetChallenge() *proto.MFAAuthenticateChallenge {
+func (x *MFA) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *MFA) GetChallenge() *v1.AuthenticateChallenge {
 	if x != nil {
 		return x.Challenge
 	}
 	return nil
 }
 
-func (x *MFA) GetAuthenticationResponse() *proto.MFAAuthenticateResponse {
+func (x *MFA) GetAuthenticationResponse() *v1.AuthenticateResponse {
 	if x != nil {
 		return x.AuthenticationResponse
 	}
@@ -1846,7 +1854,7 @@ var File_teleport_desktop_v1_tdpb_proto protoreflect.FileDescriptor
 
 const file_teleport_desktop_v1_tdpb_proto_rawDesc = "" +
 	"\n" +
-	"\x1eteleport/desktop/v1/tdpb.proto\x12\x13teleport.desktop.v1\x1a google/protobuf/descriptor.proto\x1a.teleport/legacy/client/proto/authservice.proto\"\xa0\x01\n" +
+	"\x1eteleport/desktop/v1/tdpb.proto\x12\x13teleport.desktop.v1\x1a google/protobuf/descriptor.proto\x1a\x1fteleport/mfa/v1/challenge.proto\"\xa0\x01\n" +
 	"\vClientHello\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12F\n" +
 	"\vscreen_spec\x18\x02 \x01(\v2%.teleport.desktop.v1.ClientScreenSpecR\n" +
@@ -1898,11 +1906,13 @@ const file_teleport_desktop_v1_tdpb_proto_rawDesc = "" +
 	"\x05delta\x18\x02 \x01(\rR\x05delta:\x04\xb8\xeb\x1d\t\")\n" +
 	"\rClipboardData\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data:\x04\xb8\xeb\x1d\n" +
-	"\"\xd5\x01\n" +
+	"\"\x82\x02\n" +
 	"\x03MFA\x120\n" +
-	"\x04type\x18\x01 \x01(\x0e2\x1c.teleport.desktop.v1.MFATypeR\x04type\x12=\n" +
-	"\tchallenge\x18\x02 \x01(\v2\x1f.proto.MFAAuthenticateChallengeR\tchallenge\x12W\n" +
-	"\x17authentication_response\x18\x03 \x01(\v2\x1e.proto.MFAAuthenticateResponseR\x16authenticationResponse:\x04\xb8\xeb\x1d\v\"V\n" +
+	"\x04type\x18\x01 \x01(\x0e2\x1c.teleport.desktop.v1.MFATypeR\x04type\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x02 \x01(\tR\tchannelId\x12D\n" +
+	"\tchallenge\x18\x03 \x01(\v2&.teleport.mfa.v1.AuthenticateChallengeR\tchallenge\x12^\n" +
+	"\x17authentication_response\x18\x04 \x01(\v2%.teleport.mfa.v1.AuthenticateResponseR\x16authenticationResponse:\x04\xb8\xeb\x1d\v\"V\n" +
 	"\x17SharedDirectoryAnnounce\x12!\n" +
 	"\fdirectory_id\x18\x01 \x01(\rR\vdirectoryId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name:\x04\xb8\xeb\x1d\x0e\"d\n" +
@@ -2010,38 +2020,38 @@ func file_teleport_desktop_v1_tdpb_proto_rawDescGZIP() []byte {
 var file_teleport_desktop_v1_tdpb_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_teleport_desktop_v1_tdpb_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_teleport_desktop_v1_tdpb_proto_goTypes = []any{
-	(MessageType)(0),                       // 0: teleport.desktop.v1.MessageType
-	(MouseButtonType)(0),                   // 1: teleport.desktop.v1.MouseButtonType
-	(AlertSeverity)(0),                     // 2: teleport.desktop.v1.AlertSeverity
-	(MouseWheelAxis)(0),                    // 3: teleport.desktop.v1.MouseWheelAxis
-	(MFAType)(0),                           // 4: teleport.desktop.v1.MFAType
-	(DirectoryOperation)(0),                // 5: teleport.desktop.v1.DirectoryOperation
-	(*ClientHello)(nil),                    // 6: teleport.desktop.v1.ClientHello
-	(*ServerHello)(nil),                    // 7: teleport.desktop.v1.ServerHello
-	(*Rectangle)(nil),                      // 8: teleport.desktop.v1.Rectangle
-	(*PNGFrame)(nil),                       // 9: teleport.desktop.v1.PNGFrame
-	(*FastPathPDU)(nil),                    // 10: teleport.desktop.v1.FastPathPDU
-	(*RDPResponsePDU)(nil),                 // 11: teleport.desktop.v1.RDPResponsePDU
-	(*ConnectionActivated)(nil),            // 12: teleport.desktop.v1.ConnectionActivated
-	(*SyncKeys)(nil),                       // 13: teleport.desktop.v1.SyncKeys
-	(*MouseMove)(nil),                      // 14: teleport.desktop.v1.MouseMove
-	(*MouseButton)(nil),                    // 15: teleport.desktop.v1.MouseButton
-	(*KeyboardButton)(nil),                 // 16: teleport.desktop.v1.KeyboardButton
-	(*ClientScreenSpec)(nil),               // 17: teleport.desktop.v1.ClientScreenSpec
-	(*Alert)(nil),                          // 18: teleport.desktop.v1.Alert
-	(*MouseWheel)(nil),                     // 19: teleport.desktop.v1.MouseWheel
-	(*ClipboardData)(nil),                  // 20: teleport.desktop.v1.ClipboardData
-	(*MFA)(nil),                            // 21: teleport.desktop.v1.MFA
-	(*SharedDirectoryAnnounce)(nil),        // 22: teleport.desktop.v1.SharedDirectoryAnnounce
-	(*SharedDirectoryAcknowledge)(nil),     // 23: teleport.desktop.v1.SharedDirectoryAcknowledge
-	(*SharedDirectoryRequest)(nil),         // 24: teleport.desktop.v1.SharedDirectoryRequest
-	(*SharedDirectoryResponse)(nil),        // 25: teleport.desktop.v1.SharedDirectoryResponse
-	(*FileSystemObject)(nil),               // 26: teleport.desktop.v1.FileSystemObject
-	(*LatencyStats)(nil),                   // 27: teleport.desktop.v1.LatencyStats
-	(*Ping)(nil),                           // 28: teleport.desktop.v1.Ping
-	(*proto.MFAAuthenticateChallenge)(nil), // 29: proto.MFAAuthenticateChallenge
-	(*proto.MFAAuthenticateResponse)(nil),  // 30: proto.MFAAuthenticateResponse
-	(*descriptorpb.MessageOptions)(nil),    // 31: google.protobuf.MessageOptions
+	(MessageType)(0),                    // 0: teleport.desktop.v1.MessageType
+	(MouseButtonType)(0),                // 1: teleport.desktop.v1.MouseButtonType
+	(AlertSeverity)(0),                  // 2: teleport.desktop.v1.AlertSeverity
+	(MouseWheelAxis)(0),                 // 3: teleport.desktop.v1.MouseWheelAxis
+	(MFAType)(0),                        // 4: teleport.desktop.v1.MFAType
+	(DirectoryOperation)(0),             // 5: teleport.desktop.v1.DirectoryOperation
+	(*ClientHello)(nil),                 // 6: teleport.desktop.v1.ClientHello
+	(*ServerHello)(nil),                 // 7: teleport.desktop.v1.ServerHello
+	(*Rectangle)(nil),                   // 8: teleport.desktop.v1.Rectangle
+	(*PNGFrame)(nil),                    // 9: teleport.desktop.v1.PNGFrame
+	(*FastPathPDU)(nil),                 // 10: teleport.desktop.v1.FastPathPDU
+	(*RDPResponsePDU)(nil),              // 11: teleport.desktop.v1.RDPResponsePDU
+	(*ConnectionActivated)(nil),         // 12: teleport.desktop.v1.ConnectionActivated
+	(*SyncKeys)(nil),                    // 13: teleport.desktop.v1.SyncKeys
+	(*MouseMove)(nil),                   // 14: teleport.desktop.v1.MouseMove
+	(*MouseButton)(nil),                 // 15: teleport.desktop.v1.MouseButton
+	(*KeyboardButton)(nil),              // 16: teleport.desktop.v1.KeyboardButton
+	(*ClientScreenSpec)(nil),            // 17: teleport.desktop.v1.ClientScreenSpec
+	(*Alert)(nil),                       // 18: teleport.desktop.v1.Alert
+	(*MouseWheel)(nil),                  // 19: teleport.desktop.v1.MouseWheel
+	(*ClipboardData)(nil),               // 20: teleport.desktop.v1.ClipboardData
+	(*MFA)(nil),                         // 21: teleport.desktop.v1.MFA
+	(*SharedDirectoryAnnounce)(nil),     // 22: teleport.desktop.v1.SharedDirectoryAnnounce
+	(*SharedDirectoryAcknowledge)(nil),  // 23: teleport.desktop.v1.SharedDirectoryAcknowledge
+	(*SharedDirectoryRequest)(nil),      // 24: teleport.desktop.v1.SharedDirectoryRequest
+	(*SharedDirectoryResponse)(nil),     // 25: teleport.desktop.v1.SharedDirectoryResponse
+	(*FileSystemObject)(nil),            // 26: teleport.desktop.v1.FileSystemObject
+	(*LatencyStats)(nil),                // 27: teleport.desktop.v1.LatencyStats
+	(*Ping)(nil),                        // 28: teleport.desktop.v1.Ping
+	(*v1.AuthenticateChallenge)(nil),    // 29: teleport.mfa.v1.AuthenticateChallenge
+	(*v1.AuthenticateResponse)(nil),     // 30: teleport.mfa.v1.AuthenticateResponse
+	(*descriptorpb.MessageOptions)(nil), // 31: google.protobuf.MessageOptions
 }
 var file_teleport_desktop_v1_tdpb_proto_depIdxs = []int32{
 	17, // 0: teleport.desktop.v1.ClientHello.screen_spec:type_name -> teleport.desktop.v1.ClientScreenSpec
@@ -2051,8 +2061,8 @@ var file_teleport_desktop_v1_tdpb_proto_depIdxs = []int32{
 	2,  // 4: teleport.desktop.v1.Alert.severity:type_name -> teleport.desktop.v1.AlertSeverity
 	3,  // 5: teleport.desktop.v1.MouseWheel.axis:type_name -> teleport.desktop.v1.MouseWheelAxis
 	4,  // 6: teleport.desktop.v1.MFA.type:type_name -> teleport.desktop.v1.MFAType
-	29, // 7: teleport.desktop.v1.MFA.challenge:type_name -> proto.MFAAuthenticateChallenge
-	30, // 8: teleport.desktop.v1.MFA.authentication_response:type_name -> proto.MFAAuthenticateResponse
+	29, // 7: teleport.desktop.v1.MFA.challenge:type_name -> teleport.mfa.v1.AuthenticateChallenge
+	30, // 8: teleport.desktop.v1.MFA.authentication_response:type_name -> teleport.mfa.v1.AuthenticateResponse
 	5,  // 9: teleport.desktop.v1.SharedDirectoryRequest.operation_code:type_name -> teleport.desktop.v1.DirectoryOperation
 	5,  // 10: teleport.desktop.v1.SharedDirectoryResponse.operation_code:type_name -> teleport.desktop.v1.DirectoryOperation
 	26, // 11: teleport.desktop.v1.SharedDirectoryResponse.fso_list:type_name -> teleport.desktop.v1.FileSystemObject
