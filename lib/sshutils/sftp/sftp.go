@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path" // SFTP requires UNIX-style path separators
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -310,7 +311,7 @@ func TransferFiles(ctx context.Context, req *FileTransferRequest) error {
 			return trace.Wrap(err)
 		}
 		for i, srcPath := range req.Sources.Paths {
-			expandedPath, err := expandPath(srcPath)
+			expandedPath, err := EvaluateHomeDir(srcPath)
 			if err != nil {
 				return trace.Wrap(err)
 			}
@@ -338,7 +339,7 @@ func TransferFiles(ctx context.Context, req *FileTransferRequest) error {
 		if err != nil {
 			return trace.Wrap(err)
 		}
-		expandedPath, err := expandPath(req.Destination.Path)
+		expandedPath, err := EvaluateHomeDir(req.Destination.Path)
 		if err != nil {
 			return trace.Wrap(err)
 		}
@@ -348,7 +349,13 @@ func TransferFiles(ctx context.Context, req *FileTransferRequest) error {
 	}
 	defer req.dstFS.Close()
 
-	return trace.Wrap(transfer(ctx, req))
+	err := transfer(ctx, req)
+	if disallowed := parseDisallowedError(err); disallowed != nil {
+		if req.ModeratedSessionID != "" && !strings.HasSuffix(disallowed.Filepath, req.Destination.Path) {
+			return trace.Errorf("transferring to/from a directory is not allowed for moderated file transfers, please use exact file path")
+		}
+	}
+	return trace.Wrap(err)
 }
 
 // PathExpansionError is an [error] indicating that
@@ -361,7 +368,8 @@ func (p PathExpansionError) Error() string {
 	return fmt.Sprintf("expanding remote ~user paths is not supported, specify an absolute path instead of %q", p.path)
 }
 
-func expandPath(pathStr string) (string, error) {
+// EvaluateHomeDir evaluates the home directory ('~') in a path.
+func EvaluateHomeDir(pathStr string) (string, error) {
 	pfxLen, ok := homeDirPrefixLen(pathStr)
 	if !ok {
 		return pathStr, nil
@@ -749,6 +757,28 @@ type NonRecursiveDirectoryTransferError struct {
 
 func (n *NonRecursiveDirectoryTransferError) Error() string {
 	return fmt.Sprintf("%q is a directory, but the recursive option was not passed", n.Path)
+}
+
+type DisallowedError struct {
+	Method   string
+	Filepath string
+}
+
+func (d *DisallowedError) Error() string {
+	return fmt.Sprintf("method %s is not allowed on %s", d.Method, d.Filepath)
+}
+
+var disallowedPattern = regexp.MustCompile(`method (\w*) is not allowed on (.*)`)
+
+func parseDisallowedError(err error) *DisallowedError {
+	match := disallowedPattern.FindStringSubmatch(err.Error())
+	if len(match) < 3 {
+		return nil
+	}
+	return &DisallowedError{
+		Method:   match[1],
+		Filepath: match[2],
+	}
 }
 
 func setstat(req *sftp.Request, fs FileSystem) error {

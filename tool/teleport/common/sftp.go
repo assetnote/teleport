@@ -24,13 +24,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"os/user"
 	"path"
-	"strings"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -89,7 +88,15 @@ func newSFTPHandler(logger *slog.Logger, req *srv.FileTransferRequest, events ch
 		}
 		// TODO(capnspacehook): reject relative paths and symlinks
 		// make filepaths consistent by ensuring all separators use backslashes
-		allowed.path = path.Clean(req.Location)
+		evalPath, err := sftputils.EvaluateHomeDir(req.Location)
+		if err != nil {
+			return nil, trace.Wrap(err)
+		}
+		allowedPath, err := filepath.Abs(evalPath)
+		if err != nil {
+			return nil, trace.Wrap(err)
+		}
+		allowed.path = allowedPath
 	}
 
 	return &sftpHandler{
@@ -100,7 +107,10 @@ func newSFTPHandler(logger *slog.Logger, req *srv.FileTransferRequest, events ch
 }
 
 func newDisallowedErr(req *sftp.Request) error {
-	return fmt.Errorf("method %s is not allowed on %s", strings.ToLower(req.Method), req.Filepath)
+	return &sftputils.DisallowedError{
+		Method:   req.Method,
+		Filepath: req.Filepath,
+	}
 }
 
 // ensureReqIsAllowed returns an error if the SFTP request isn't
