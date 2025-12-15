@@ -21,7 +21,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"strings"
 
@@ -32,13 +31,6 @@ import (
 	"github.com/gravitational/teleport/lib/services/readonly"
 	"github.com/gravitational/teleport/lib/utils"
 )
-
-// Getter returns a list of registered apps and the local cluster name.
-// Delete this
-type Getter interface {
-	// GetClusterName returns cluster name
-	GetClusterName(ctx context.Context) (types.ClusterName, error)
-}
 
 // MatchUnshuffled will match a list of applications with the passed in matcher
 // function. Matcher functions that can match on public address and name are
@@ -53,7 +45,7 @@ func MatchUnshuffled(ctx context.Context, cluster reversetunnelclient.Cluster, f
 	return servers, trace.Wrap(err)
 }
 
-// Matcher allows matching on different properties of an app server .
+// Matcher allows matching on different properties of an app server.
 type Matcher func(readonly.AppServer) bool
 
 // MatchPublicAddr matches on the public address of an application.
@@ -78,22 +70,17 @@ func MatchName(name string) Matcher {
 // cluster, this method will always return "acme" running within the root
 // cluster. Always supply public address and cluster name to deterministically
 // resolve an application.
-func ResolveFQDN(ctx context.Context, clt Getter, clusterGetter reversetunnelclient.ClusterGetter, proxyDNSNames []string, fqdn string) (types.AppServer, string, error) {
+func ResolveFQDN(ctx context.Context, clusterGetter reversetunnelclient.ClusterGetter, clusterName string, proxyDNSNames []string, fqdn string) (types.AppServer, string, error) {
+	// try local cluster first
+	clusterClient, err := clusterGetter.Cluster(ctx, clusterName)
+	if err != nil {
+		return nil, "", trace.Wrap(err)
+	}
+
 	// Try and match FQDN to public address of application within cluster.
-	clusterName, err := clt.GetClusterName(ctx)
-	if err != nil {
-		return nil, "", trace.Wrap(err)
-	}
-
-	// local client first
-	clusterClient, err := clusterGetter.Cluster(ctx, clusterName.GetClusterName())
-	if err != nil {
-		return nil, "", trace.Wrap(err)
-	}
-
 	servers, err := MatchUnshuffled(ctx, clusterClient, MatchPublicAddr(fqdn))
 	if err == nil && len(servers) > 0 {
-		return servers[rand.N(len(servers))], clusterName.GetClusterName(), nil
+		return servers[rand.N(len(servers))], clusterName, nil
 	}
 
 	proxyPublicAddr := utils.FindMatchingProxyDNS(fqdn, proxyDNSNames)
@@ -110,7 +97,6 @@ func ResolveFQDN(ctx context.Context, clt Getter, clusterGetter reversetunnelcli
 	}
 	for _, clusterClient := range clusterClients {
 		servers, err = MatchUnshuffled(ctx, clusterClient, MatchName(appName))
-		slog.DebugContext(ctx, "ResolveFQDN", "servers", servers, "error", err)
 		if err == nil && len(servers) > 0 {
 			return servers[rand.N(len(servers))], clusterClient.GetName(), nil
 		}
