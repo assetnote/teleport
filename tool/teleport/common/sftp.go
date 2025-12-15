@@ -89,7 +89,7 @@ func newSFTPHandler(logger *slog.Logger, req *srv.FileTransferRequest, events ch
 		}
 		// TODO(capnspacehook): reject relative paths and symlinks
 		// make filepaths consistent by ensuring all separators use backslashes
-		allowedPath, err := sftputils.EvaluateHomeDir(req.Location)
+		allowedPath, err := sftputils.ExpandHomeDir(req.Location)
 		if err != nil {
 			return nil, trace.Wrap(err)
 		}
