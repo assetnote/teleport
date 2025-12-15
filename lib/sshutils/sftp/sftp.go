@@ -368,9 +368,6 @@ func ExpandHomeDir(pathStr string) (string, error) {
 		return pathStr, nil
 	}
 
-	if pathStr == "~" {
-		return ".", nil
-	}
 	if pfxLen == 1 && len(pathStr) > 1 {
 		return "", trace.Wrap(PathExpansionError{path: pathStr})
 	}
