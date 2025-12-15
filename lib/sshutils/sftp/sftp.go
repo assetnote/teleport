@@ -29,7 +29,6 @@ import (
 	"net/http"
 	"os"
 	"path" // SFTP requires UNIX-style path separators
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -349,13 +348,7 @@ func TransferFiles(ctx context.Context, req *FileTransferRequest) error {
 	}
 	defer req.dstFS.Close()
 
-	err := transfer(ctx, req)
-	if disallowed := parseDisallowedError(err); disallowed != nil {
-		if req.ModeratedSessionID != "" && !strings.HasSuffix(disallowed.Filepath, req.Destination.Path) {
-			return trace.Errorf("transferring to/from a directory is not allowed for moderated file transfers, please use exact file path")
-		}
-	}
-	return trace.Wrap(err)
+	return trace.Wrap(transfer(ctx, req))
 }
 
 // PathExpansionError is an [error] indicating that
@@ -389,7 +382,11 @@ func EvaluateHomeDir(pathStr string) (string, error) {
 	// if an SFTP path is not absolute, it is assumed to start at the user's
 	// home directory so just strip the prefix and let the SFTP server
 	// figure out the correct remote path
-	return pathStr[pfxLen:], nil
+	trimmedPath := pathStr[pfxLen:]
+	if trimmedPath == "" {
+		return ".", nil
+	}
+	return trimmedPath, nil
 }
 
 // homeDirPrefixLen returns the length of a set of characters that
@@ -757,28 +754,6 @@ type NonRecursiveDirectoryTransferError struct {
 
 func (n *NonRecursiveDirectoryTransferError) Error() string {
 	return fmt.Sprintf("%q is a directory, but the recursive option was not passed", n.Path)
-}
-
-type DisallowedError struct {
-	Method   string
-	Filepath string
-}
-
-func (d *DisallowedError) Error() string {
-	return fmt.Sprintf("method %s is not allowed on %s", d.Method, d.Filepath)
-}
-
-var disallowedPattern = regexp.MustCompile(`method (\w*) is not allowed on (.*)`)
-
-func parseDisallowedError(err error) *DisallowedError {
-	match := disallowedPattern.FindStringSubmatch(err.Error())
-	if len(match) < 3 {
-		return nil
-	}
-	return &DisallowedError{
-		Method:   match[1],
-		Filepath: match[2],
-	}
 }
 
 func setstat(req *sftp.Request, fs FileSystem) error {

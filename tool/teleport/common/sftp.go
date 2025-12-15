@@ -30,6 +30,7 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,11 +89,11 @@ func newSFTPHandler(logger *slog.Logger, req *srv.FileTransferRequest, events ch
 		}
 		// TODO(capnspacehook): reject relative paths and symlinks
 		// make filepaths consistent by ensuring all separators use backslashes
-		evalPath, err := sftputils.EvaluateHomeDir(req.Location)
+		allowedPath, err := sftputils.EvaluateHomeDir(req.Location)
 		if err != nil {
 			return nil, trace.Wrap(err)
 		}
-		allowedPath, err := filepath.Abs(evalPath)
+		allowedPath, err = filepath.Abs(allowedPath)
 		if err != nil {
 			return nil, trace.Wrap(err)
 		}
@@ -106,13 +107,6 @@ func newSFTPHandler(logger *slog.Logger, req *srv.FileTransferRequest, events ch
 	}, nil
 }
 
-func newDisallowedErr(req *sftp.Request) error {
-	return &sftputils.DisallowedError{
-		Method:   req.Method,
-		Filepath: req.Filepath,
-	}
-}
-
 // ensureReqIsAllowed returns an error if the SFTP request isn't
 // allowed based on the approved file transfer request for this session.
 func (s *sftpHandler) ensureReqIsAllowed(req *sftp.Request) error {
@@ -121,8 +115,9 @@ func (s *sftpHandler) ensureReqIsAllowed(req *sftp.Request) error {
 		return nil
 	}
 
-	if s.allowed.path != path.Clean(req.Filepath) {
-		return newDisallowedErr(req)
+	cleaned := path.Clean(req.Filepath)
+	if s.allowed.path != cleaned {
+		return trace.Errorf("operations are only allowed on %s, not %s", s.allowed.path, cleaned)
 	}
 
 	switch req.Method {
@@ -131,15 +126,15 @@ func (s *sftpHandler) ensureReqIsAllowed(req *sftp.Request) error {
 	case sftputils.MethodGet:
 		// only allow reads for downloads
 		if s.allowed.write {
-			return newDisallowedErr(req)
+			return trace.Errorf("reading is not allowed for this request")
 		}
 	case sftputils.MethodPut, sftputils.MethodSetStat:
 		// only allow writes and chmods for uploads
 		if !s.allowed.write {
-			return newDisallowedErr(req)
+			return trace.Errorf("writing is not allowed for this request")
 		}
 	default:
-		return newDisallowedErr(req)
+		return trace.Errorf("method %s is not allowed on %s", strings.ToLower(req.Method), req.Filepath)
 	}
 
 	return nil
