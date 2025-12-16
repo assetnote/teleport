@@ -24,6 +24,11 @@ with any labels they like. Similarly, a user with role creation permissions can 
 to anything. This poses a significant challenge when trying to delegate any meaningful responsibility and/or to
 apply the principal of least privilege to users that need to administer resources/permissions in an meaningful way.
 
+In addition to administrative privileges being global, individual controls within teleport tend to be global in
+nature (or at least, global in how they apply to a given user). For example, a user's `client_idle_timeout`
+is always determined by the most restrictive value across *all* of their roles, making it difficult to reasonably
+model user privileges with a mix of more and less restrictive controls depending on context.
+
 Similarly, teleport user credentials tend to be all or nothing. There isn't a good way to get credentials that
 are only useable for the specific task at hand. Instead, if a user is logged into a teleport cluster they always
 have all their available permissions applied. This increases blast radius, both in terms of compromise and accidental
@@ -31,7 +36,8 @@ misuse.
 
 We would like to provide a mechanism for organizing resources and permissions in a manner that allows for both
 isolation and hierarchy. This system should support admins that have powerful control over provisioning of, and
-access to, resources within their domain of influence. Said admin privileges must not be able to affect resources
+access to, resources within their domain of influence. Including the ability to create a mix of more and less
+permissive environments/contexts. Said admin privileges must not be able to affect resources
 and permissions outside the scope of their domain(s). We would also like to provide means of limiting the blast
 radius of compromise/misuse as part of this organizational system. Finally, we require that this organizational
 system be backwards compatible with existing teleport resources, permissions, and usage patterns to the greatest
@@ -130,6 +136,9 @@ first performing any kind of scope setup/creation/configuration ceremony.
 
 **Hierarchical Isolation**: Permissions within a given scope cannot be used to "reach up" and affect resources/access defined
 in parent scopes or "reach across" and affect resources/access defined in orthogonal scopes.
+
+**Mixed Permissiveness**: Scopes will allow for a mix of more and less permissive controls to be applied to the same user
+depending on the scope they are operating in/against.
 
 **Blast Radius Reduction**: Scoping will be a robust tool for further reducing the blast radius of compromised or misused
 credentials.
@@ -263,9 +272,9 @@ check does not pass, access is denied without the need to load or evaluate any o
 
 ### A Scoped Access Check
 
-In order to conform to our core isolation and hierarchy goals, the form of scoped access checking will need to diverge
-somewhat from classic teleport access checks.  Ordinarily, in teleport code, an access check is a one-off decision, the
-pseudocode of which would look something like this:
+In order to conform to our core isolation and hierarchy goals, and to support mixed permissiveness across scopes, the form of
+scoped access checking will need to diverge from classic teleport access checks.  Ordinarily, in teleport code, an access check
+is a one-off decision based on the user's full role set, the pseudocode of which would look something like this:
 
 ```go
 roles := LoadRolesForUser(cert)
@@ -279,12 +288,16 @@ if CanAccessResource(roles, resource) {
 ```
 
 Note that allow decisions are not binary. There are often parameters that affect the nature of allowed access. (e.g. allowed
-ssh access may come with or without X11 forwarding enabled). 
+ssh access may come with or without X11 forwarding enabled). These parameters tend to be determined by the most restrictive
+value across all roles. Though certain teleport controls actually use the opposite approach, instead taking the least restrictive
+value across all roles. Neither approach works well when a user needs to access resources in different environments with different
+access control requirements.
 
 Per our scoping design goals, one of our key criteria is that administrative permissions assigned at a child scope cannot
-be used to affect the nature of resources/permissions at a parent scope.  This means that we cannot allow permissions in
-a child scope to modify the parameters of access that is permitted at a parent scope. We therefore end up with an access
-check flow that looks something like this:
+be used to affect the nature of resources/permissions at a parent scope. This means that we cannot allow permissions in
+a child scope to modify the parameters of access that is permitted at a parent scope. Additionally, we want to allow for
+specialization of controls s.t. different access parameters can be applied based on the specific nature of the access
+being request. We therefore end up with an access check flow that looks something like this:
 
 ```go
 if !PinScopeAllowsAccessToResourceScope(cert.ScopePin, resource.GetScope()) {
@@ -293,10 +306,11 @@ if !PinScopeAllowsAccessToResourceScope(cert.ScopePin, resource.GetScope()) {
 
 var roles []Role
 for scope := range DescendScopeHierarchy(resource.GetScope()) { // "/staging/west" -> ["/", "/staging", "/staging/west"]
-    roles = append(roles, LoadRolesForUserAtScope(cert, scope)...)
-    if CanAccessResource(roles, resource) {
-        parameters := GetAccessConstraints(roles, resource)
-        return Permit(parameters)
+    for role := range RolesForUserAtScope(cert, scope) {
+        if CanAccessResource(role, resource) {
+            parameters := GetAccessConstraints(role, resource)
+            return Permit(parameters)
+        }
     }
 }
 
@@ -304,14 +318,21 @@ return Denial
 ```
 
 Note that we start from the uppermost parent scope, and iteratively descend. At the first scope where access is allowed,
-we determine the full parameters of access *at that scope*. Assignment of additional roles/permissions at child scopes
-have no effect per scope isolation rules.
+we determine the full parameters of access *at that scope* and exclusively by looking at the controls defined within the
+actual role that granted access. Assignment of additional roles/permissions at child scopes have no effect per scope
+isolation rules, and previously visited roles that did not match the specific access attempt are not considered when
+determining access parameters.
 
 As an example, say that alice has role `parent` at `/staging` which permits ssh access but does not permit X11 forwarding,
 and role `child` at `/staging/west` which permits ssh access with X11 forwarding. If alice attempts to access an ssh agent
 at `/staging/west`, alice will be granted ssh access *without* X11 forwarding enabled, even though she has a role at the
 child scope that would permit it. This is because the `parent` role at `/staging` is what first grants access, and evaluation
 must halt at that point per scope isolation rules.
+
+If multiple matching roles are assigned at the same scope, order of evaluation will determine which role's parameters are
+used. See the below [Access Control Evaluation Details](#access-control-evaluation-details) section for more details on how scoped
+roles are ordered, and the features/implications of single roles determining access parameters.
+
 
 ### Scoped Roles and Assignments
 
@@ -578,6 +599,155 @@ permissions.
 
 Long term, we may want to introduce some additional visualization tools to improve comprehension of scope hierarchy. Given
 the format of scopes as file-like paths, a tree-like visualization would likely be a good fit.
+
+
+## Access Control Evaluation Details
+
+The manner in which access controls are determined for scoped identities differs meaningfully from classic teleport
+role evaluation. The most obvious difference is scope hierarchy itself.  However, there are other more subtle differences
+that are important to understand. Notably:
+
+- Scoped role evaluation considers only a single role when determining the parameters/controls to enforce for a given
+access. This means that scoped roles do not have cross-role side-effects.
+
+- *Order* of scoped role evaluation matters. The first allowing role "wins" and determines the full set of access parameters.
+
+- Scoped roles cannot be used as a source of truth for controls which must be enforced globally.
+
+- Scoped roles cannot express controls that must be enforced in contexts where the target resource/scope is not known.
+
+
+### Role Evaluation Order
+
+Because scoped access checks evaluate each role in isolation, with the first matching role "winning", the order of role
+evaluation becomes critical. The primary determinant of role evaluation order is the hierarchy of the scope *at which*
+the role is assigned to the user. A role assigned at `/staging` will be evaluated before a role assigned at
+`/staging/west`, and so-on. This preserves the hierarchical isolation principle, and provides a clear and intuitive mental
+model for admins to understand how how roles will be evaluated.
+
+The second, slightly more subtle, determinant of role evaluation order is the scope of the assignment *resource* that
+granted the role. Scoped role assignments are resources in their own right, and have their own scope attribute.  When
+multiple roles are assigned at the same scope, the order of evaluation will be determined by the scope of the assignment
+resource. The scope of the assignment resource is what determines who is able to create/edit/delete the assignment, with
+higher level admins creating assignment resources at parent scopes, and scoped admins creating assignment resources
+at child scopes. This means that roles assigned via assignment resources at parent scopes represent the *intent* of
+higher level admins and/or express a policy of greater authority. By evaluating roles assigned by parent scope assignment
+resources first, we ensure that the intent of higher level admins is respected even when the scope of the intended privileges
+is the same as that of a lower level admin.
+
+Finally, we need to order roles assigned at the same scope by assignments also created at the same scope. In this case, we
+will fall back to lexicographic order of assignment resource name. This may sound a bit arbitrary, and it is, but this is
+the order in which assignments appear when listing them via any scopes API. Scoped APIs always yield items sorted first by
+scope, then by resource name/id. By simply preserving the order that is already common across all of our scoped APIs, we
+enhance scope isolation and provide a predictable and intuitive order of evaluation (the assignment that shows up first
+in all user-facing views is also the one that "wins" during role evaluation).
+
+Consider the following assignment state:
+
+```
+$ tctl get scoped_role_assignments --format=text
+Scope         Name                                 User  Assigns                                                        
+------------- ------------------------------------ ----- -------------------------------------------------------------- 
+/staging      ca2cbaf5-d335-4d1f-a8d0-18601104d371 alice staging-admin -> /staging/west, staging-admin -> /staging/east 
+/staging/west 76edb675-bb47-4582-8882-6368661209ad alice staging-west-user -> /staging/west
+/staging/west b1597673-aaf4-4ee5-93fc-2583ebaeaac5 alice staging-west-dev  -> /staging/west                            
+... 
+```
+
+In this case, when `alice` attempts to access a resource in `/staging/west`, the order of role evaluation will be
+`staging-admin`, `staging-west-user`, `staging-west-dev`. This is both inkeeping with the principles of scope hierachy
+(the assignment resource from `/staging` is taking priority over assignment resources in `/staging/west`) , and intuitive
+given the order of assignments presented to the user via `tctl get` (the assignment within `/staging/west` that shows up
+first due to backend sorting is also the one that is evaluated first within that scope).
+
+
+### Access Control Binding
+
+Because of the limitations imposed by scope isolation and single-role evaluation, certain access controls that teleport
+traditionally implements via roles are not suitable for scoped roles, or need to function differently. This is an artifact
+of the change in how the role as a concept associates/binds a control with an action. Scoped roles always bind a control
+to a specific action based on scope and the nature of the action itself (e.g. in the case of ssh access, the controls
+are bound by a combination of the role being assigned to the user, the scope of the target node, and the labels of the
+target node). Some controls are intended to be enforced independent of knowledge of the target resource.
+
+As an example, consider the `client_idle_timeout` control. In classic teleport roles, each user has a single possible
+client idle timeout, determined by the least permissive value across all of their roles and the global cluster networking
+config. This allows the proxy networking stack to enforce client idle timeout using only the user's certificate, without
+needing to know the target resource being accessed. In a scoped context, this doesn't work. A role-level `client_idle_timeout` 
+control cannot be enforced without knowledge of which role is granting access to the target resource.
+
+It is infeasible at this time to make all teleport access controls resource-aware. We can solve this problem, in part,
+by simply enforcing global controls. In the `client_idle_timeout` example, the proxying layer can enforce the global
+maximum client idle timeout defined in cluster networking config. Then, if a specific access attempt merits a more
+strict timeout, the resource-aware layer cen enforce that as needed. This approach works well for many usecases,
+but may not be suitable for users with particularly permissive sub-environments, or for controls that don't lend
+themselves well to "double enforcement".
+
+In order to ensure that highly permissive sub-environments can coexist with more restrictive global controls, we will
+introduce the concept of "scope-bound" controls. These will work similarly to the global controls teleport already
+supports, but will be defineable at the scope level. Say, for example, that we needed to define different client idle
+timeouts for different scopes. We could do this via a `scopes_networking_config` resource like so:
+
+```yaml
+kind: scopes_networking_config
+# ...
+spec:
+  rules:
+    - scope: /prod
+      client_idle_timeout: 15m
+    - scope: /staging/west
+      client_idle_timeout: 1h
+    - scope: /staging/east
+      client_idle_timeout: 45m
+    - scope: /dev
+      client_idle_timeout: 6h
+version: v1
+```
+
+In contexts where controls are enforced without knowledge of the target resource (e.g. certain networking/routing layers),
+the scope of the user's login session can be used to determine which per-scope settings to apply. This will allow
+more permissive environments to be set up without requiring significant refactoring of existing components.
+For example, given the above configuration, a user who has run `tsh login --scope=/dev` can be safely granted the 6 hour
+client idle timeout even in contexts where the target resource is not known, because their credentials are pinned to the
+target scope, and so the networking stack can statically know that the user will not be able to use their credentials to
+access resources outside of the `/dev` scope.
+
+Once caveat to note about scope-bound controls of this nature, is that scope isolation rules will generally require us
+to make these kinds of bindings only editable by global/root admins. If we allowed scoped admins to edit scope-bound
+controls, we would be unable to prevent them from affecting access outside of their scopes due to the fact that resource-agnostic
+enforcement must apply the most restrictive control across the various children of the user's pinned scope. This is not a
+significant limitation. Scoped admins should generally be managing access within their scopes via scoped roles and assignments.
+Very few controls actually *require* resource-agnostic enforcement, and those that do tend to be simple controls like
+`client_idle_timeout` that do not require frequent modification or fine-grained delegation.
+
+
+### Benefits and Implications of Single Role Evaluation
+
+The decision to have scoped access checks evaluate only a single role when determining access parameters has a number
+of interesting implications/benefits beyond simply improving scope isolation and enabling more permissive sub-environments.
+A few of the key highlights:
+
+- Each role fully communicates and preserves administrator intent (except where overridden by global/scope-bound controls).
+- It is safe to skip/ignore a role that is malformed since it cannot affect the evaluation of other roles.
+- Role evaluation is faster since we can short-circuit on the first match.
+- It is safe to allocate credentials with one or more roles omitted (potentially very powerful when users want
+to delegate their access to tooling/agents).
+- If/when we introduce scoped access requests, we will be able to do many additional things that are not possible
+with standard teleport access requests:
+    - Create credentials with *only* the requested roles.
+    - Allow users to selectively assume only a subset of requested roles at a time.
+    - Eliminate side-effects in resource requests, and allow resoure-requests to be summable with 
+    - Allocate a single credential that contains multiple separate role+resource bindings for resource-based requests.
+- The ability to safely ignore missing roles improves/enables many powerful patterns/features:
+    - Meta policies can be introduced that safely invalidate individual roles without risking breaking general access.
+    - Validation can be relaxed for many types, namely assignment resources, making it easier to automate creation of
+    resources without worrying about ordering.
+    - It becomes much safer to introduce features that indirectly manage role lifecycles (we are currently very very wary
+    about anything that automatically deletes a role).
+- It will become possible for bots to output credentials with a *subset* of their privileges assigned to them.
+- We can introduce simple flows to allow admins to "test drive" individual roles without needing to worry about their
+  existing role set inroducing side-effects.
+
 
 ## Beyond Initial MVP
 
