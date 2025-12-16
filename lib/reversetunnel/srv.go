@@ -1268,7 +1268,6 @@ func newLeafCluster(srv *server, domainName string, sconn ssh.Conn) (*leafCluste
 			Logger:    srv.Logger,
 			Client:    accessPoint,
 		},
-		AppServersGetter: accessPoint,
 	})
 	if err != nil {
 		return nil, trace.Wrap(err)

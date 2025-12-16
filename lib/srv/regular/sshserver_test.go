@@ -3284,7 +3284,6 @@ func newAppServerWatcher(ctx context.Context, t *testing.T, client *authclient.C
 			Component: "test",
 			Client:    client,
 		},
-		AppServersGetter: client,
 	})
 
 	require.NoError(t, err)

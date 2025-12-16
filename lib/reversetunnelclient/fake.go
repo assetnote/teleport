@@ -82,7 +82,6 @@ func NewFakeCluster(clusterName string, accessPoint authclient.RemoteProxyAccess
 			Component: "FakeCluster",
 			Client:    accessPoint,
 		},
-		AppServersGetter: accessPoint,
 	})
 
 	return &FakeCluster{

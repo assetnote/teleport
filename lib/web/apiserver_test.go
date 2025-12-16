@@ -446,7 +446,6 @@ func newWebSuiteWithConfig(t *testing.T, cfg webSuiteConfig) *WebSuite {
 			Component: teleport.ComponentProxy,
 			Client:    s.proxyClient,
 		},
-		AppServersGetter: s.proxyClient,
 	})
 	require.NoError(t, err)
 	t.Cleanup(appServerWatcher.Close)
@@ -8542,7 +8541,6 @@ func createProxy(ctx context.Context, t *testing.T, proxyID string, node *regula
 			Component: teleport.ComponentProxy,
 			Client:    client,
 		},
-		AppServersGetter: client,
 	})
 	require.NoError(t, err)
 	t.Cleanup(appServerWatcher.Close)
