@@ -258,7 +258,8 @@ func (h *Handler) resolveApp(ctx context.Context, scx *SessionContext, params Re
 	case params.PublicAddr != "" && params.ClusterName != "":
 		server, appClusterName, err = h.resolveDirect(ctx, proxy, params.PublicAddr, params.ClusterName)
 	case params.FQDNHint != "":
-		clusterName, err := authClient.GetClusterName(ctx)
+		var clusterName types.ClusterName
+		clusterName, err = authClient.GetClusterName(ctx)
 		if err != nil {
 			return nil, trace.Wrap(err)
 		}
