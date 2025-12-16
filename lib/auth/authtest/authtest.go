@@ -55,6 +55,7 @@ import (
 	"github.com/gravitational/teleport/lib/backend"
 	"github.com/gravitational/teleport/lib/backend/memory"
 	"github.com/gravitational/teleport/lib/cache"
+	inventorycache "github.com/gravitational/teleport/lib/cache/inventory"
 	"github.com/gravitational/teleport/lib/cryptosuites"
 	"github.com/gravitational/teleport/lib/defaults"
 	"github.com/gravitational/teleport/lib/events"
@@ -916,6 +917,28 @@ func (cfg *TLSServerConfig) CheckAndSetDefaults() error {
 	return nil
 }
 
+// setupInventoryCache creates and sets up the inventory cache for tests
+func (t *TLSServer) setupInventoryCache() error {
+	authCache, ok := t.AuthServer.AuthServer.Cache.(*cache.Cache)
+	if !ok {
+		return nil
+	}
+
+	invCache, err := inventorycache.NewInventoryCache(inventorycache.InventoryCacheConfig{
+		PrimaryCache:       authCache,
+		Events:             local.NewEventsService(t.AuthServer.Backend),
+		Inventory:          t.AuthServer.AuthServer,
+		BotInstanceBackend: t.AuthServer.AuthServer.BotInstance,
+	})
+	if err != nil {
+		return trace.Wrap(err)
+	}
+
+	t.AuthServer.AuthServer.SetInventoryCache(invCache)
+
+	return nil
+}
+
 // NewTestTLSServer returns new test TLS server that is started and is listening
 // on 127.0.0.1 loopback on any available port
 func NewTestTLSServer(cfg TLSServerConfig) (*TLSServer, error) {
@@ -941,6 +964,10 @@ func NewTestTLSServer(cfg TLSServerConfig) (*TLSServer, error) {
 
 	srv.Listener, err = net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
+		return nil, trace.Wrap(err)
+	}
+
+	if err := srv.setupInventoryCache(); err != nil {
 		return nil, trace.Wrap(err)
 	}
 
