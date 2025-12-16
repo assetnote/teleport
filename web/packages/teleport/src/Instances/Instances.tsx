@@ -122,7 +122,7 @@ export function Instances() {
   const {
     isSuccess,
     data,
-    isLoading,
+    isFetching,
     isFetchingNextPage,
     error,
     hasNextPage,
@@ -422,7 +422,7 @@ export function Instances() {
         </Flex>
         <InstancesList
           data={flatData}
-          isLoading={isLoading}
+          isLoading={isFetching && !isFetchingNextPage}
           isFetchingNextPage={isFetchingNextPage}
           error={error}
           hasNextPage={hasNextPage}
